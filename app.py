@@ -1,96 +1,81 @@
-from flask import Flask, render_template, request
-import random, hashlib, base64
-from tinyec import registry
-from Crypto.Cipher import AES
+from flask import Flask, request, jsonify, render_template_string
+import base64
+import crypto_core as cc
 
 app = Flask(__name__)
+S = {}   # single-user demo state
 
-# --- QKD Simulation (fixed 128-bit) ---
-def qkd_key_generation(length=128):
-    return [random.choice([0, 1]) for _ in range(length)]
+PAGE = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Hybrid BB84 + ECDH + AES-EAX</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.5 Georgia,serif;max-width:44rem;margin:2rem auto;padding:0 1rem}
+h1{font-size:1.5rem}h2{font-size:1.1rem;margin-top:2rem;border-bottom:2px solid #2a6f77}
+button,input{font:inherit;padding:.4rem .7rem;margin:.2rem 0}
+input[type=text]{width:100%;box-sizing:border-box}
+pre{white-space:pre-wrap;word-break:break-all;border-left:4px solid #2a6f77;padding-left:.8rem}
+</style>
+<h1>Hybrid secure transmission model</h1>
+<p>BB84 is simulated in software. ECDH, HKDF and AES-EAX are real.</p>
+<h2>1. Establish the key</h2>
+<label>Channel noise <input id=noise type=number value=0.01 step=0.01 min=0 max=0.2></label><br>
+<label><input id=eve type=checkbox> Add an eavesdropper (Eve)</label><br>
+<button onclick="go('setup',{noise:+noise.value,eve:eve.checked})">Establish key</button>
+<h2>2. Send a message</h2>
+<input id=msg type=text value="Hello Bob">
+<button onclick="go('send',{message:msg.value})">Send</button>
+<button onclick="go('send',{message:msg.value,tamper:true})">Send tampered</button>
+<button onclick="go('replay')">Replay last packet</button>
+<h2>Result</h2><pre id=out aria-live=polite>Establish a key to begin.</pre>
+<script>
+async function go(path,body={}){
+  out.textContent='Working';
+  try{
+    const r=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    out.textContent=Object.entries(await r.json()).map(([k,v])=>k+': '+v).join('\\n');
+  }catch(e){out.textContent='Request failed. Check that the server is running.'}
+}
+</script>"""
 
-# --- Backtracking ---
-def backtracking_reconciliation(alice_key, bob_key):
-    return [alice_key[i] for i in range(len(alice_key)) if alice_key[i] == bob_key[i]]
+@app.get("/")
+def home():
+    return render_template_string(PAGE)
 
-# --- ECC Hashing ---
-def ecc_hashing(key_bits):
-    key_str = ''.join(map(str, key_bits))
-    curve = registry.get_curve('secp256r1')
-    priv_key = int(hashlib.sha256(key_str.encode()).hexdigest(), 16) % curve.field.n
-    pub_key = priv_key * curve.g
-    return hashlib.sha256(str(pub_key).encode()).hexdigest()
+@app.post("/setup")
+def setup():
+    S.clear()
+    d = request.get_json()
+    try:
+        ka, kb, stats = cc.establish(float(d.get("noise", 0.01)), bool(d.get("eve")))
+    except ValueError as e:
+        return jsonify(status=str(e))
+    S.update(key=ka, rx=cc.Receiver(kb), seq=0, last=None)
+    return jsonify(status="Key established", keys_match=ka == kb, **stats)
 
-# --- AES Key Derivation (128-bit) ---
-def derive_aes_key(secret_hash):
-    # SHA-256 digest → take first 16 bytes = 128 bits
-    return hashlib.sha256(secret_hash.encode()).digest()[:16]
+def deliver(pkt):
+    try:
+        return jsonify(status="Accepted", bob_reads=S["rx"].open(pkt).decode(),
+                       packet=base64.b64encode(pkt).decode())
+    except ValueError as e:
+        msg = str(e)
+        return jsonify(status=msg if "Replay" in msg else "Rejected: authentication failed")
 
-# --- Encryption ---
-def encrypt_message(message, secret_hash):
-    key = derive_aes_key(secret_hash)
-    cipher = AES.new(key, AES.MODE_EAX)
-    ciphertext, tag = cipher.encrypt_and_digest(message.encode())
-    return base64.b64encode(cipher.nonce + tag + ciphertext).decode()
+@app.post("/send")
+def send():
+    if "key" not in S: return jsonify(status="Establish a key first.")
+    d = request.get_json()
+    S["seq"] += 1
+    pkt = cc.encrypt(S["key"], S["seq"], d["message"].encode())
+    if d.get("tamper"):
+        pkt = pkt[:-1] + bytes([pkt[-1] ^ 1])
+    else:
+        S["last"] = pkt
+    return deliver(pkt)
 
-# --- Decryption ---
-def decrypt_message(encrypted_text, secret_hash):
-    key = derive_aes_key(secret_hash)
-    raw = base64.b64decode(encrypted_text)
-    nonce, tag, ciphertext = raw[:16], raw[16:32], raw[32:]
-    cipher = AES.new(key, AES.MODE_EAX, nonce=nonce)
-    return cipher.decrypt_and_verify(ciphertext, tag).decode()
-
-@app.route("/", methods=["GET", "POST"])
-def index():
-    result = None
-    decrypted_result = None
-
-    if request.method == "POST":
-        if "message" in request.form:  # Encryption form
-            user_text = request.form["message"]
-
-            # Generate fixed 128-bit QKD keys
-            alice_key = qkd_key_generation()
-            bob_key = qkd_key_generation()
-
-            # Reconcile
-            reconciled_key = backtracking_reconciliation(alice_key, bob_key)
-
-            # Hash with ECC
-            final_secret = ecc_hashing(reconciled_key)
-
-            # Encrypt
-            encrypted = encrypt_message(user_text, final_secret)
-
-            result = {
-                "input_text": user_text,
-                "alice_key": alice_key,
-                "bob_key": bob_key,
-                "reconciled_key": reconciled_key,
-                "final_secret": final_secret,
-                "encrypted": encrypted
-            }
-
-        elif "ciphertext" in request.form and "secure_key" in request.form:  # Decryption form
-            ciphertext = request.form["ciphertext"]
-            secure_key = request.form["secure_key"]
-
-            try:
-                decrypted_message = decrypt_message(ciphertext, secure_key)
-                decrypted_result = {
-                    "ciphertext": ciphertext,
-                    "secure_key": secure_key,
-                    "decrypted_message": decrypted_message
-                }
-            except Exception as e:
-                decrypted_result = {
-                    "ciphertext": ciphertext,
-                    "secure_key": secure_key,
-                    "error": str(e)
-                }
-
-    return render_template("index.html", result=result, decrypted_result=decrypted_result)
+@app.post("/replay")
+def replay():
+    if not S.get("last"): return jsonify(status="Send a message first.")
+    return deliver(S["last"])
 
 if __name__ == "__main__":
-    app.run()
+    app.run(debug=False)
