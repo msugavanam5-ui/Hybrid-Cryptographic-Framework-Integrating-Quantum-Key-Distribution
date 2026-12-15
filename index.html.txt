@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>QKD Secure Key Generator</title>
+</head>
+<body>
+    <h1>Quantum Key Distribution + ECC Hashing</h1>
+    <form method="post">
+        <button type="submit">Generate Secure Key</button>
+    </form>
+    
+    {% if alice_key %}
+        <h3>Alice Raw Key: {{ alice_key }}</h3>
+        <h3>Bob Raw Key: {{ bob_key }}</h3>
+        <h3>Reconciled Key: {{ reconciled_key }}</h3>
+        <h3>Final Secure Key (ECC Hash): {{ final_secret }}</h3>
+    {% endif %}
+</body>
+</html>

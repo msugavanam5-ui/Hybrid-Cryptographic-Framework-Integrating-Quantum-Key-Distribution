@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>SDN Secure Message</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(to right, #1f4037, #99f2c8);
+            margin: 0;
+            padding: 0;
+            color: #333;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 50px auto;
+            background: #fff;
+            border-radius: 12px;
+            padding: 30px;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+        }
+
+        h1 {
+            text-align: center;
+            color: #1f4037;
+            margin-bottom: 20px;
+        }
+
+        h2 {
+            color: #444;
+            border-bottom: 2px solid #99f2c8;
+            padding-bottom: 5px;
+            margin-top: 30px;
+        }
+
+        form {
+            margin-top: 15px;
+        }
+
+        label {
+            font-weight: bold;
+            display: block;
+            margin-bottom: 8px;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 15px;
+            border-radius: 6px;
+            border: 1px solid #ccc;
+            font-size: 14px;
+        }
+
+        button {
+            background: #1f4037;
+            color: #fff;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.3s ease;
+        }
+
+        button:hover {
+            background: #14532d;
+        }
+
+        .result-box {
+            background: #f9f9f9;
+            border-left: 4px solid #99f2c8;
+            padding: 15px;
+            margin-top: 20px;
+            border-radius: 6px;
+        }
+
+        hr {
+            margin: 40px 0;
+            border: none;
+            border-top: 2px dashed #ccc;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>SDN Using Quantum Key Distribution</h1>
+
+        <!-- Encryption Form -->
+        <h2>Encrypt a Message</h2>
+        <form method="post">
+            <label>Enter your message:</label>
+            <input type="text" name="message" required>
+            <button type="submit">Encrypt</button>
+        </form>
+
+        {% if result %}
+        <div class="result-box">
+            <h3>Input Text: {{ result.input_text }}</h3>
+            <h3>Alice Key: {{ result.alice_key }}</h3>
+            <h3>Bob Key: {{ result.bob_key }}</h3>
+            <h3>Reconciled Key: {{ result.reconciled_key }}</h3>
+            <h3>Final Secure Key (ECC Hash): {{ result.final_secret }}</h3>
+            <h3>Encrypted Message: {{ result.encrypted }}</h3>
+        </div>
+        {% endif %}
+
+        <hr>
+
+        <!-- Decryption Form -->
+        <h2>Decrypt a Message</h2>
+        <form method="post">
+            <label>Enter ciphertext:</label>
+            <input type="text" name="ciphertext" required>
+            <label>Enter final secure key:</label>
+            <input type="text" name="secure_key" required>
+            <button type="submit">Decrypt</button>
+        </form>
+
+        {% if decrypted_result %}
+        <div class="result-box">
+            {% if decrypted_result.error %}
+                <h3 style="color:red;">Error: {{ decrypted_result.error }}</h3>
+            {% else %}
+                <h3>Decrypted Message: {{ decrypted_result.decrypted_message }}</h3>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</body>
+</html>
