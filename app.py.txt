@@ -1,0 +1,51 @@
+from flask import Flask, render_template, request
+import random
+import hashlib
+from tinyec import registry
+
+app = Flask(__name__)
+
+# Step 1: Quantum Key Distribution simulation
+def qkd_key_generation(length=16):
+    return [random.choice([0, 1]) for _ in range(length)]
+
+# Step 2: Backtracking reconciliation
+def backtracking_reconciliation(alice_key, bob_key):
+    corrected_key = []
+    for i in range(len(alice_key)):
+        if alice_key[i] == bob_key[i]:
+            corrected_key.append(alice_key[i])
+        else:
+            continue  # discard mismatched bit
+    return corrected_key
+
+# Step 3: ECC Hashing
+def ecc_hashing(key_bits):
+    key_str = ''.join(map(str, key_bits))
+    curve = registry.get_curve('secp256r1')
+    priv_key = int(hashlib.sha256(key_str.encode()).hexdigest(), 16) % curve.field.n
+    pub_key = priv_key * curve.g
+    hashed_key = hashlib.sha256(str(pub_key).encode()).hexdigest()
+    return hashed_key
+
+@app.route("/", methods=["GET", "POST"])
+def index():
+    final_secret = None
+    alice_key = None
+    bob_key = None
+    reconciled_key = None
+    
+    if request.method == "POST":
+        alice_key = qkd_key_generation()
+        bob_key = qkd_key_generation()
+        reconciled_key = backtracking_reconciliation(alice_key, bob_key)
+        final_secret = ecc_hashing(reconciled_key)
+    
+    return render_template("index.html",
+                           alice_key=alice_key,
+                           bob_key=bob_key,
+                           reconciled_key=reconciled_key,
+                           final_secret=final_secret)
+
+if __name__ == "__main__":
+    app.run(debug=True)
